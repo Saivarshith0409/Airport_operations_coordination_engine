@@ -32,6 +32,19 @@ class WorkflowResponse(BaseModel):
 
     planning_result: dict[str, Any] | None = None
 
+    analysis_result: dict[str, Any] | None = None
+
+    gate_result: dict[str, Any] | None = None
+    resource_result: dict[str, Any] | None = None
+
     rule_results: list[dict[str, Any]] = Field(
         default_factory=list
     )
+
+    decision_context: dict[str, Any] | None = None
+
+    decision_recommendations: list[dict[str, Any]] = Field(
+        default_factory=list
+    )
+
+    validation_warnings: list[str] = Field(default_factory=list)

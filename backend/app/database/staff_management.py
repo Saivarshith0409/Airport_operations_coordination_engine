@@ -16,11 +16,11 @@ def get_all_staff(airport_code: str | None = None):
     if airport_code is not None:
         airport_code = airport_code.strip().upper()
         if (
-            len(airport_code) != 3
+            not 3 <= len(airport_code) <= 4
             or not airport_code.isascii()
             or not airport_code.isalpha()
         ):
-            raise ValueError("Airport code must contain exactly 3 English letters")
+            raise ValueError("Airport code must contain 3 or 4 English letters")
 
     connection = get_db_connection()
     try:

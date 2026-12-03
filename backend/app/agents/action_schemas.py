@@ -58,3 +58,4 @@ class ActionReviewRequest(BaseModel):
         min_length=3,
         max_length=500,
     )
+    expected_version: int | None = Field(default=None, ge=1)

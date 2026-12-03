@@ -1,19 +1,21 @@
-import sqlite3
+from app.database.connection import get_db_connection
 
-conn = sqlite3.connect("data/airport_operations.db")
-cursor = conn.cursor()
+conn = get_db_connection()
 
-cursor.execute("""
-    UPDATE runway_status
-    SET status = 'AVAILABLE',
-        reason = 'Development test - runway available',
-        updated_at = strftime('%Y-%m-%dT%H:%M:%f+00:00', 'now')
-    WHERE airport_code = 'HYD'
-    AND runway_code = '09L'
-""")
+try:
+    cursor = conn.cursor()
 
-conn.commit()
+    cursor.execute("""
+        UPDATE runway_status
+        SET status = 'AVAILABLE',
+            reason = 'Development test - runway available',
+            updated_at = strftime('%Y-%m-%dT%H:%M:%f+00:00', 'now')
+        WHERE airport_code = 'HYD'
+        AND runway_code = '09L'
+    """)
 
-print("Updated rows:", cursor.rowcount)
+    conn.commit()
+    print("Updated rows:", cursor.rowcount)
 
-conn.close()
+finally:
+    conn.close()

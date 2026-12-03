@@ -1,4 +1,5 @@
 from pydantic import BaseModel, Field
+from typing import Any
 
 
 class PlanningResult(BaseModel):
@@ -34,5 +35,10 @@ class PlanningResult(BaseModel):
         min_length=1,
         description="Ordered steps for investigating the disruption",
     )
+
+    observed_facts: list[str] = Field(default_factory=list)
+    triggered_findings: list[str] = Field(default_factory=list)
+    relevant_evidence_gaps: list[str] = Field(default_factory=list)
+    resource_constraints: list[dict[str, Any]] = Field(default_factory=list)
 
     status: str = "planning_completed_pending_review"

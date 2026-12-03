@@ -1,48 +1,43 @@
-﻿# Environment variables and secrets
-.env
-.env.*
-!.env.example
-**/.env
-**/.env.*
-
-# Python virtual environments
+# Python environments
 venv/
 .venv/
-**/venv/
-**/.venv/
-
-# Python cache and testing
+.venv-*/
 __pycache__/
-*.py[cod]
+*.pyc
 .pytest_cache/
-.coverage
-htmlcov/
+
+# Generated delay-model data and artifacts
+data/
+models/
+
+# Legacy training workspaces
+ml_ojashwee/
+ml_ojashwee.zip
+Kamakshi_ml/
+Kamakshi_ml.zip
+kamakshi_work/
+
+# Jupyter
+.ipynb_checkpoints/
 
 # Frontend dependencies
 node_modules/
-**/node_modules/
-
-# Build files
 dist/
-build/
 
-# Local databases
+# Confidential credentials
+.env
+.env.*
+!.env.example
+
+# Databases
 *.db
+*.db-wal
+*.db-shm
 *.sqlite
 *.sqlite3
 
-# Logs
-*.log
-
-# IDE files
-.vscode/
-.idea/
-
-# Temporary files
-*.tmp
+# Archives and backups
+*.zip
 *.bak
-tempCodeRunnerFile.py
-
-# OS files
-.DS_Store
-Thumbs.db
+*.log
+stabilization_backups/

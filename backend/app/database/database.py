@@ -143,6 +143,11 @@ def initialize_workflow_table():
                 planning_result TEXT,
                 rule_results TEXT,
                 research_result TEXT,
+                analysis_result TEXT,
+                gate_result TEXT,
+                resource_result TEXT,
+                decision_context TEXT,
+                decision_recommendations TEXT,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
@@ -162,6 +167,11 @@ def initialize_workflow_table():
             "planning_result": "TEXT",
             "rule_results": "TEXT",
             "research_result": "TEXT",
+            "analysis_result": "TEXT",
+            "gate_result": "TEXT",
+            "resource_result": "TEXT",
+            "decision_context": "TEXT",
+            "decision_recommendations": "TEXT",
         }
 
         for column_name, column_type in required_columns.items():
@@ -259,6 +269,143 @@ def initialize_audit_logs_table():
         connection.close()
 
 
+def initialize_memory_tables():
+    connection = get_db_connection()
+
+    try:
+        connection.execute("BEGIN IMMEDIATE")
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS short_term_memories (
+                context_id TEXT PRIMARY KEY,
+                workflow_id TEXT UNIQUE NOT NULL,
+                user_id TEXT NOT NULL,
+                airport TEXT NOT NULL,
+                active_disruption TEXT,
+                affected_flights TEXT NOT NULL DEFAULT '[]',
+                research_findings TEXT NOT NULL DEFAULT '{}',
+                rule_results TEXT NOT NULL DEFAULT '[]',
+                planning_context TEXT NOT NULL DEFAULT '{}',
+                agent_execution_state TEXT NOT NULL DEFAULT '{}',
+                generated_proposals TEXT NOT NULL DEFAULT '[]',
+                evidence_references TEXT NOT NULL DEFAULT '[]',
+                checkpoint_metadata TEXT NOT NULL DEFAULT '{}',
+                expires_at TIMESTAMP,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS operational_memories (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                memory_id TEXT UNIQUE NOT NULL,
+                workflow_id TEXT NOT NULL,
+                action_id TEXT,
+                incident_id TEXT,
+                proposal_id TEXT,
+                decision_id TEXT,
+                outcome_id TEXT,
+                lesson_id TEXT,
+                airport TEXT NOT NULL,
+                memory_type TEXT NOT NULL CHECK (
+                    memory_type IN ('incident','decision','action','outcome','lesson','semantic','procedural')
+                ),
+                summary TEXT NOT NULL,
+                evidence TEXT NOT NULL DEFAULT '{}',
+                evidence_source TEXT,
+                source_freshness TEXT NOT NULL DEFAULT 'unknown',
+                observation_time TIMESTAMP,
+                flight_instance_identity TEXT,
+                verification_status TEXT NOT NULL DEFAULT 'pending' CHECK (
+                    verification_status IN ('pending','verified','rejected')
+                ),
+                lifecycle_status TEXT NOT NULL DEFAULT 'active',
+                outcome_status TEXT,
+                related_memory_ids TEXT NOT NULL DEFAULT '[]',
+                verification_evidence TEXT,
+                created_by TEXT,
+                verified_by TEXT,
+                confirmed_by TEXT,
+                confirmed_at TIMESTAMP,
+                verified_at TIMESTAMP,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+
+        existing_columns = {
+            row["name"]
+            for row in connection.execute("PRAGMA table_info(operational_memories)").fetchall()
+        }
+        rich_columns = {
+            "incident_id": "TEXT",
+            "proposal_id": "TEXT",
+            "decision_id": "TEXT",
+            "outcome_id": "TEXT",
+            "lesson_id": "TEXT",
+            "evidence_source": "TEXT",
+            "source_freshness": "TEXT NOT NULL DEFAULT 'unknown'",
+            "observation_time": "TIMESTAMP",
+            "flight_instance_identity": "TEXT",
+            "lifecycle_status": "TEXT NOT NULL DEFAULT 'active'",
+            "outcome_status": "TEXT",
+            "related_memory_ids": "TEXT NOT NULL DEFAULT '[]'",
+            "verification_evidence": "TEXT",
+            "confirmed_by": "TEXT",
+            "confirmed_at": "TIMESTAMP",
+        }
+        for column_name, column_type in rich_columns.items():
+            if column_name not in existing_columns:
+                connection.execute(
+                    f"ALTER TABLE operational_memories ADD COLUMN {column_name} {column_type}"
+                )
+
+        short_columns = {
+            row["name"]
+            for row in connection.execute("PRAGMA table_info(short_term_memories)").fetchall()
+        }
+        short_required_columns = {
+            "active_disruption": "TEXT",
+            "affected_flights": "TEXT NOT NULL DEFAULT '[]'",
+            "research_findings": "TEXT NOT NULL DEFAULT '{}'",
+            "rule_results": "TEXT NOT NULL DEFAULT '[]'",
+            "planning_context": "TEXT NOT NULL DEFAULT '{}'",
+            "agent_execution_state": "TEXT NOT NULL DEFAULT '{}'",
+            "generated_proposals": "TEXT NOT NULL DEFAULT '[]'",
+            "evidence_references": "TEXT NOT NULL DEFAULT '[]'",
+            "checkpoint_metadata": "TEXT NOT NULL DEFAULT '{}'",
+            "expires_at": "TIMESTAMP",
+            "created_at": "TIMESTAMP DEFAULT CURRENT_TIMESTAMP",
+            "updated_at": "TIMESTAMP DEFAULT CURRENT_TIMESTAMP",
+        }
+        for column_name, column_type in short_required_columns.items():
+            if column_name not in short_columns:
+                connection.execute(
+                    f"ALTER TABLE short_term_memories ADD COLUMN {column_name} {column_type}"
+                )
+
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_short_term_workflow ON short_term_memories(workflow_id)")
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_short_term_user_airport ON short_term_memories(user_id, airport)")
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_short_term_expiry ON short_term_memories(expires_at)")
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_operational_memories_workflow ON operational_memories(workflow_id)")
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_operational_memories_airport ON operational_memories(airport)")
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_operational_memories_type_status ON operational_memories(memory_type, verification_status)")
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_operational_memories_action ON operational_memories(action_id)")
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_operational_memories_flight ON operational_memories(flight_instance_identity)")
+
+        connection.commit()
+        logger.info("Memory tables initialized successfully")
+    except Exception:
+        connection.rollback()
+        logger.exception("Failed to initialize memory tables")
+        raise
+    finally:
+        connection.close()
+
+
 def initialize_action_proposals_table():
     connection = get_db_connection()
 
@@ -310,11 +457,39 @@ def initialize_action_proposals_table():
                 review_comment TEXT,
                 execution_result TEXT,
 
+                version INTEGER NOT NULL DEFAULT 1,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
             """
         )
+
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS action_proposal_generations (
+                workflow_id TEXT PRIMARY KEY,
+                status TEXT NOT NULL CHECK (
+                    status IN ('in_progress', 'completed', 'failed')
+                ),
+                requested_by TEXT NOT NULL,
+                lease_expires_at TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+
+        existing_columns = {
+            row["name"]
+            for row in connection.execute(
+                "PRAGMA table_info(action_proposals)"
+            ).fetchall()
+        }
+        if "version" not in existing_columns:
+            connection.execute(
+                "ALTER TABLE action_proposals "
+                "ADD COLUMN version INTEGER NOT NULL DEFAULT 1"
+            )
 
         connection.execute(
             """

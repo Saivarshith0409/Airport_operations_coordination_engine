@@ -12,7 +12,14 @@ from app.database.database import (
     initialize_permission_requests_table,
     initialize_audit_logs_table,
     initialize_action_proposals_table,
+    initialize_memory_tables,
 )
+from app.database.cirium_snapshots import initialize_cirium_snapshot_table
+from app.database.flight_database import initialize_flight_database
+from app.database.gate_database import initialize_gate_assignments_table
+from app.database.runway_database import initialize_runway_database
+from app.database.staff_database import initialize_staff_tables
+from app.agents.resource_capacity import initialize_resource_capacity_tables
 
 # ============================================================
 # API ROUTER IMPORTS
@@ -48,6 +55,10 @@ from app.api.flights import router as flights_router
 from app.api.runways import router as runway_router
 from app.api.research import router as research_router
 from app.api.action_approval import router as action_approval_router
+from app.api.decisions import router as decisions_router
+from app.api.memory import router as memory_router
+from app.api.analysis import router as analysis_router
+from app.api.resource import router as resource_router
 
 
 @asynccontextmanager
@@ -59,6 +70,13 @@ async def lifespan(app: FastAPI):
     initialize_permission_requests_table()
     initialize_audit_logs_table()
     initialize_action_proposals_table()
+    initialize_memory_tables()
+    initialize_cirium_snapshot_table()
+    initialize_flight_database()
+    initialize_runway_database()
+    initialize_gate_assignments_table()
+    initialize_staff_tables()
+    initialize_resource_capacity_tables()
 
     logger.info("Database initialization completed successfully.")
 
@@ -87,6 +105,10 @@ app.add_middleware(
     allow_origins=[
         "http://localhost:5173",
         "http://127.0.0.1:5173",
+        "http://localhost:5174",
+        "http://127.0.0.1:5174",
+        "http://localhost:5175",
+        "http://127.0.0.1:5175",
     ],
     allow_credentials=True,
     allow_methods=["*"],
@@ -116,6 +138,8 @@ app.include_router(staff_shifts_router)
 app.include_router(weather_router)
 
 # Flight Operations
+from app.api.airport_board import router as airport_board_router
+app.include_router(airport_board_router)
 app.include_router(flights_router)
 
 # User Management
@@ -127,6 +151,10 @@ app.include_router(ai_router)
 app.include_router(runway_router)
 app.include_router(research_router)
 app.include_router(action_approval_router)
+app.include_router(decisions_router)
+app.include_router(memory_router)
+app.include_router(analysis_router)
+app.include_router(resource_router)
 
 # ============================================================
 # HOME ENDPOINT

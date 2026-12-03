@@ -139,6 +139,43 @@ def initialize_staff_tables():
             """
         )
 
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS staff_airport_assignments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                staff_id TEXT NOT NULL,
+                airport_code TEXT NOT NULL
+                    CHECK (
+                        length(airport_code) = 3
+                        AND airport_code = upper(airport_code)
+                    ),
+                assignment_status TEXT NOT NULL
+                    DEFAULT 'active'
+                    CHECK (
+                        assignment_status IN ('active', 'inactive')
+                    ),
+                assigned_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (staff_id)
+                    REFERENCES staff_members(staff_id),
+                UNIQUE (staff_id, airport_code)
+            )
+            """
+        )
+
+        connection.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_staff_airport_code
+            ON staff_airport_assignments (airport_code)
+            """
+        )
+        connection.execute(
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_staff_one_active_airport
+            ON staff_airport_assignments (staff_id)
+            WHERE assignment_status = 'active'
+            """
+        )
+
         # ----------------------------------------------------
         # VERIFY AIRPORT CODE COLUMN EXISTS
         # ----------------------------------------------------
@@ -163,6 +200,13 @@ def initialize_staff_tables():
             logger.info(
                 "Added airport_code column to staff_assignments"
             )
+
+        connection.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_staff_assignment_airport
+            ON staff_assignments (airport_code)
+            """
+        )
 
         connection.commit()
 

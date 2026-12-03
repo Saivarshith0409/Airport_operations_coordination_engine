@@ -60,7 +60,12 @@ def is_llm_configured(settings: Settings) -> bool:
         return False
 
 
-def get_llm(settings: Settings) -> BaseChatModel:
+def get_llm(
+    settings: Settings,
+    *,
+    timeout_seconds: float | None = None,
+    max_retries: int = 1,
+) -> BaseChatModel:
     """Construct and return a configured LangChain BaseChatModel.
 
     Raises:
@@ -86,13 +91,17 @@ def get_llm(settings: Settings) -> BaseChatModel:
                 "Gemini provider requires environment variable GEMINI_MODEL."
             )
 
-        timeout = float(settings.REQUEST_TIMEOUT_SECONDS)
+        timeout = float(
+            timeout_seconds
+            if timeout_seconds is not None
+            else settings.REQUEST_TIMEOUT_SECONDS
+        )
         return ChatGoogleGenerativeAI(
             model=model,
             api_key=key,
             temperature=0.0,
             timeout=timeout,
-            max_retries=1,
+            max_retries=max_retries,
         )
 
     elif provider == "ollama":
@@ -112,13 +121,17 @@ def get_llm(settings: Settings) -> BaseChatModel:
                 "Ollama provider requires environment variable OLLAMA_MODEL."
             )
 
-        timeout = float(settings.REQUEST_TIMEOUT_SECONDS)
+        timeout = float(
+            timeout_seconds
+            if timeout_seconds is not None
+            else settings.REQUEST_TIMEOUT_SECONDS
+        )
         return ChatOllama(
             base_url=base_url,
             model=model,
             temperature=0.0,
             client_kwargs={"timeout": timeout},
-            max_retries=1,
+            max_retries=max_retries,
         )
 
     else:

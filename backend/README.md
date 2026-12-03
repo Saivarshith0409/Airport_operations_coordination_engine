@@ -358,3 +358,87 @@ The implementation provides a basis for future development while allowing the cu
 ## Research Agent integration
 
 The Research Agent is now integrated into the existing FastAPI/LangGraph backend. See `RESEARCH_AGENT_INTEGRATION.md` for endpoint usage, configuration, and safety boundaries. The direct endpoint is `POST /api/research/execute`; the existing airport workflow also invokes research before the Planning Agent and passes the resulting evidence into its operational context.
+
+## Optional delay Analysis Agent
+
+The Analysis Agent is controlled by `ANALYSIS_AGENT_ENABLED`. The normal `.env` currently keeps it disabled; enable it only for the process being started. Use `backend\venv\Scripts\python.exe`, not `.venv-analysis`.
+
+Predictions use the implementation in `app/analysis_agent/`, exposed through the authenticated `POST /api/analysis/predict` endpoint and the AI Decisions page. Its model artifacts and airport catalogue are reused from the existing repository data, not duplicated. The workflow retains snapshot normalization for the Resource Agent; predictions for airports and airlines outside the training data carry accuracy warnings.
+
+The model loader checks the pinned runtime versions and SHA-256 hashes for `clf.joblib`, `reg.joblib`, `calibrator.joblib`, and `meta.joblib`. `requirements-analysis.txt` includes the base requirements and the exact model dependency pins. Do not reinstall a compatible environment; if a required package is missing, install and check it from the repository root:
+
+```powershell
+& .\backend\venv\Scripts\python.exe -m pip install -r .\backend\requirements-analysis.txt
+& .\backend\venv\Scripts\python.exe -m pip check
+```
+
+### Temporarily enable the normal backend
+
+This leaves `.env` unchanged. The prior process-level values are restored when the foreground server exits.
+
+```powershell
+$python = (Resolve-Path .\backend\venv\Scripts\python.exe).Path
+$oldAnalysis = [Environment]::GetEnvironmentVariable("ANALYSIS_AGENT_ENABLED", "Process")
+$oldDataMode = [Environment]::GetEnvironmentVariable("DATA_MODE", "Process")
+Push-Location .\backend
+try {
+    $env:ANALYSIS_AGENT_ENABLED = "true"
+    $env:DATA_MODE = "live"
+    & $python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+}
+finally {
+    Pop-Location
+    if ($null -eq $oldAnalysis) {
+        Remove-Item Env:ANALYSIS_AGENT_ENABLED -ErrorAction SilentlyContinue
+    } else {
+        $env:ANALYSIS_AGENT_ENABLED = $oldAnalysis
+    }
+    if ($null -eq $oldDataMode) {
+        Remove-Item Env:DATA_MODE -ErrorAction SilentlyContinue
+    } else {
+        $env:DATA_MODE = $oldDataMode
+    }
+}
+```
+
+For the normal frontend, use a separate PowerShell terminal:
+
+```powershell
+Push-Location .\frontend
+try {
+    $env:VITE_API_BASE_URL = "http://127.0.0.1:8000"
+    .\node_modules\.bin\vite.cmd --host 127.0.0.1 --port 5173 --strictPort
+}
+finally {
+    Pop-Location
+}
+```
+
+### Isolated synthetic demonstration
+
+The isolated launcher creates a disposable SQLite database, enables the Analysis Agent and synthetic mode, and blocks external provider traffic. Run it in one terminal:
+
+```powershell
+Push-Location .\backend
+try {
+    .\start_analysis_local.ps1 -PythonExe .\venv\Scripts\python.exe -Port 8001
+}
+finally {
+    Pop-Location
+}
+```
+
+Run the frontend in a second terminal:
+
+```powershell
+Push-Location .\frontend
+try {
+    $env:VITE_API_BASE_URL = "http://127.0.0.1:8001"
+    .\node_modules\.bin\vite.cmd --host 127.0.0.1 --port 5174 --strictPort
+}
+finally {
+    Pop-Location
+}
+```
+
+The model's stated scope is 2023 U.S. domestic flights among ATL, BOS, DEN, DFW, JFK, LAX, MIA, ORD, SEA, and SFO. Unsupported routes return no prediction. Predictions are advisory; the model's training provenance, accuracy, calibration quality, and temporal generalization have not been independently validated. SHAP contributions describe the classifier raw score, not the calibrated probability or delay-minute regression output.

@@ -1,16 +1,18 @@
 import api from "../api";
-import { DEMO_FLIGHTS, DEMO_OPERATIONAL_PULSE } from '../data/demoFlights';
+import { DEMO_FLIGHTS } from '../data/demoFlights';
+import { getCachedFlightRisk } from "./flightRiskCache.js";
 
 /**
  * Axios API Service Layer for Flight Operations
  * 
  * Configured to communicate with FastAPI backend endpoints.
- * Includes seamless fallback to local demonstration data when backend
- * is offline or when running in standalone demo mode.
+ * Operational flight and pulse requests fail closed when the backend is
+ * unavailable. Legacy recommendation helpers can use local demo state when
+ * explicitly enabled.
  */
 
 export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api';
-export const USE_DEMO_DATA = import.meta.env.VITE_USE_DEMO_DATA !== 'false';
+export const USE_DEMO_DATA = import.meta.env.VITE_USE_DEMO_DATA === 'true';
 
 // Create configured Axios instance
 export const apiClient = api;
@@ -69,7 +71,7 @@ export const getAllFlights = async () => {
       };
     });
 
-    console.log('[Flight Operations] Flights loaded from FastAPI:', flights);
+    console.debug(`[Flight Operations] Loaded ${flights.length} flights from FastAPI.`);
     return flights;
   } catch (error) {
     console.error('[Flight Operations] Failed to fetch flights:', error);
@@ -82,29 +84,28 @@ export const getAllFlights = async () => {
 // GET DYNAMIC OPERATIONAL PULSE FROM FASTAPI
 // ============================================================
 
-export const getOperationalPulse = async () => {
+export const getOperationalPulse = async (flightsPromise) => {
   try {
-    const [pulseResponse, flightsResponse] = await Promise.all([
+    const [pulseResponse, flights] = await Promise.all([
       apiClient.get("/api/flights/operational-pulse"),
-      apiClient.get("/api/flights/"),
+      flightsPromise,
     ]);
 
     const pulse = pulseResponse.data;
-    const flights = flightsResponse.data;
 
     if (!Array.isArray(flights)) {
-      throw new Error("Invalid flight data received");
+      throw new Error("Invalid flight data supplied for operational pulse.");
     }
 
     const totalFlights = Number(pulse.total_flights ?? 0);
 
     const highRiskFlights = flights.filter((flight) => {
-      const score = Number(flight.risk_score ?? 0);
+      const score = Number(flight.risk_score ?? flight.riskScore ?? 0);
       return score >= 50 && score < 75;
     }).length;
 
     const onTimeFlights = flights.filter((flight) => {
-      const delay = Number(flight.delay_minutes ?? 0);
+      const delay = Number(flight.delay_minutes ?? flight.delayMinutes ?? 0);
       return delay <= 15;
     }).length;
 
@@ -166,23 +167,15 @@ export const getFlightRisk = async (flightId) => {
 
     return {
       flightId: data.flight_id,
-
       flightNumber: data.flight_number,
-
       riskScore: Number(data.risk_score ?? 0),
-
       riskLevel: data.risk_level ?? "LOW",
-
       riskFactors: (data.risk_factors ?? []).map((factor) => ({
         id: factor.id,
-
         category: factor.factor_type
           ?.replaceAll("_", " ") ?? "OTHER",
-
         severity: factor.severity,
-
         score: Number(factor.score ?? 0),
-
         description: factor.description,
       })),
     };
@@ -194,6 +187,40 @@ export const getFlightRisk = async (flightId) => {
 
     throw error;
   }
+};
+
+export const getAirportBoardFlightRisk = ({
+  airportCode,
+  direction,
+  sourceId,
+  flightId,
+  snapshotFingerprint,
+  dataMode,
+  stale,
+}) => {
+  const identity = [
+    String(airportCode || "").trim().toUpperCase(),
+    String(snapshotFingerprint || ""),
+    String(dataMode || ""),
+    stale ? "stale" : "current",
+    String(direction || ""),
+    String(sourceId || ""),
+    String(flightId || ""),
+  ];
+  if (identity.some((part) => !part)) {
+    return Promise.reject(new Error("A complete airport snapshot flight identity is required."));
+  }
+
+  const [airport, fingerprint] = identity;
+  return getCachedFlightRisk(identity, () => apiClient.post(
+    `/api/airport-board/${encodeURIComponent(airport)}/risk-assessment`,
+    {
+      direction,
+      source_id: sourceId,
+      flight_id: flightId,
+      snapshot_fingerprint: fingerprint,
+    },
+  ).then(({ data }) => data));
 };
 
 /**
@@ -592,4 +619,22 @@ export const getAircraftTrack = async ({ icao24, ...query } = {}) => {
     throw new Error("Provide the trajectory time query supported by the backend.");
   }
   return getHistoricalList(`/api/flights/tracks/${encodeURIComponent(address)}`, query, "aircraft trajectory");
+};
+
+export const getFlightIntelligence = async ({ airportCode, flightIdentifiers, signal } = {}) => {
+  const airport = String(airportCode || "").trim().toUpperCase();
+  if (!/^[A-Z]{3,4}$/.test(airport)) throw new Error("Enter a valid IATA or ICAO airport code.");
+  const identifiers = [...new Set((flightIdentifiers || []).map((item) => String(item).trim().toUpperCase()).filter(Boolean))];
+  if (!identifiers.length || identifiers.length > 10 || identifiers.some((item) => !/^[A-Z0-9]{1,16}$/.test(item))) {
+    throw new Error("Enter 1–10 valid flight identifiers.");
+  }
+  const { data } = await apiClient.post(
+    "/api/flights/intelligence",
+    { airport_code: airport, flight_identifiers: identifiers },
+    { signal },
+  );
+  if (!data || !Array.isArray(data.flights) || !Array.isArray(data.errors) || !["live", "synthetic"].includes(data.data_mode)) {
+    throw new Error("Invalid flight intelligence response.");
+  }
+  return data;
 };

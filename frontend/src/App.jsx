@@ -1,3 +1,4 @@
+import "./AviationTheme.css";
 import {
   BrowserRouter,
   Routes,
@@ -27,6 +28,8 @@ import UserManagement from "./pages/UserManagement";
 // NEW: Staff Assignment History
 import StaffAssignmentHistory from "./components/StaffAssignmentHistory";
 import ActionProposals from "./pages/ActionProposals";
+import MemoryManagement from "./pages/MemoryManagement";
+import AppErrorBoundary from "./components/AppErrorBoundary";
 
 // ============================================================
 // PROTECTED DASHBOARD LAYOUT
@@ -213,14 +216,14 @@ function ProtectedLayout() {
   // ==========================================================
 
   return (
-    <div className="min-h-screen bg-slate-950 text-white">
-      <div className="flex">
+    <div className="aoce-app min-h-screen bg-slate-950 text-white">
+      <div className="aoce-shell flex">
         <Sidebar userRole={currentUser.role} />
 
-        <div className="min-w-0 flex-1">
+        <div className="aoce-workspace min-w-0 flex-1">
           <Header />
 
-          <main className="p-6">
+          <main className="aoce-content p-6">
             <Routes>
               <Route
                 path="/"
@@ -258,7 +261,7 @@ function ProtectedLayout() {
 
               <Route
                 path="/ai-decisions"
-                element={<AIDecisions />}
+                element={<AIDecisions userRole={currentUser.role} />}
               />
 
               <Route
@@ -281,6 +284,18 @@ function ProtectedLayout() {
               <Route
                 path="/resource-management"
                 element={<ResourceManagement />}
+              />
+
+              <Route
+                path="/memory-management"
+                element={
+                  currentUser.role === "admin" ||
+                  currentUser.role === "operator" ? (
+                    <MemoryManagement userRole={currentUser.role} />
+                  ) : (
+                    <Navigate to="/" replace />
+                  )
+                }
               />
 
               {/* ADMIN-ONLY USER MANAGEMENT */}
@@ -366,18 +381,20 @@ function LoginRoute() {
 
 export default function App() {
   return (
-    <BrowserRouter>
-      <Routes>
-        <Route
-          path="/login"
-          element={<LoginRoute />}
-        />
+    <AppErrorBoundary>
+      <BrowserRouter>
+        <Routes>
+          <Route
+            path="/login"
+            element={<LoginRoute />}
+          />
 
-        <Route
-          path="/*"
-          element={<ProtectedLayout />}
-        />
-      </Routes>
-    </BrowserRouter>
+          <Route
+            path="/*"
+            element={<ProtectedLayout />}
+          />
+        </Routes>
+      </BrowserRouter>
+    </AppErrorBoundary>
   );
 }

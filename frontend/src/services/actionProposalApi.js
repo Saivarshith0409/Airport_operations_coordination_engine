@@ -1,8 +1,11 @@
 import api from "../api";
 
-// Retrieve all action proposals
-export const getActionProposals = async () => {
-  const response = await api.get("/actions/proposals");
+// Retrieve all proposals, or only those associated with one workflow.
+export const getActionProposals = async (workflowId) => {
+  const params = workflowId?.trim()
+    ? { workflow_id: workflowId.trim() }
+    : undefined;
+  const response = await api.get("/actions/proposals", { params });
 
   return response.data;
 };
@@ -26,7 +29,8 @@ export const generateActionProposals = async (workflowId) => {
 export const reviewActionProposal = async (
   actionId,
   decision,
-  reviewComment
+  reviewComment,
+  expectedVersion
 ) => {
   if (!actionId) {
     throw new Error("Action ID is required.");
@@ -40,12 +44,17 @@ export const reviewActionProposal = async (
     throw new Error("Review comment must contain at least 3 characters.");
   }
 
+  const payload = {
+    decision,
+    review_comment: reviewComment.trim(),
+  };
+  if (Number.isInteger(expectedVersion) && expectedVersion > 0) {
+    payload.expected_version = expectedVersion;
+  }
+
   const response = await api.patch(
     `/actions/proposals/${encodeURIComponent(actionId)}/review`,
-    {
-      decision,
-      review_comment: reviewComment.trim(),
-    }
+    payload
   );
 
   return response.data;
